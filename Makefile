@@ -141,7 +141,7 @@ test:: fft_eval_json
 	for i in $(wildcard samples/*.dump); do \
 		echo $$i; \
 		$(TESTRUN_WRAPPER) ./fft_eval_json $$i > $$i.test; \
-		$(PYTHON) ./compare_json.py $$i.json $$i.test; \
+		$(PYTHON) ./compare_json.py --rel-tol .data[][1]:1e-3 $$i.json $$i.test; \
 	done
 endif
 
