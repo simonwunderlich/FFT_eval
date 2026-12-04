@@ -25,8 +25,8 @@ data format from Qualcomm Atheros!
 BUILD
 =====
 
-You need to have SDL2 and SDL2_ttf development packages installed
-on your system, as well as make, pkg-config and gcc.
+You need to have SDL2, SDL2_ttf, and kissfft-float development packages
+installed on your system, as well as make, pkg-config and gcc.
 
 Just type make to build the programs fft_eval_sdl (graphical viewer) and
 fft_eval_json (converter to JSON):

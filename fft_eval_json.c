@@ -262,6 +262,34 @@ static int print_values(void)
 				}
 			}
 			break;
+		case MT7996_SPECTRUM_TYPE:
+			{
+				uint32_t center_freq = result->sample.mt7996.header.center_freq_mhz;
+				uint32_t samplerate = result->sample.mt7996.header.samplerate_mhz;
+				int nfft = result->sample.mt7996.nfft;
+				int i, first = 1;
+
+				printf("\n{ \"central_freq\": %u, \"data\": [ ", center_freq);
+
+				for (i = 0; i < nfft; i++) {
+					float freq, signal, re, im, gain;
+
+					freq = fft_eval_bin_freq(center_freq, samplerate, nfft, nfft / 2, i);
+
+					re = result->sample.mt7996.fft[i].r;
+					im = result->sample.mt7996.fft[i].i;
+					gain = result->sample.mt7996.header.gain_mb / 100.;
+					signal = 10 * log10f((re*re + im*im) / (nfft*nfft)) - gain;
+					if (!isfinite(signal))
+						continue;
+
+					if (!first)
+						printf(", ");
+					printf("[ %f, %f ]", freq, signal);
+					first = 0;
+				}
+			}
+			break;
 		}
 
 		printf(" ] }");
