@@ -172,27 +172,13 @@ static int render_text(SDL_Surface *surface, char *text, int x, int y)
 }
 
 
-static int plot_datapoint(Uint32 *pixels, float freq, float startfreq,
-			  int noise, int rssi, int data,
-			  uint64_t datasquaresum,
-			  int highlight)
+static int plot_signal(Uint32 *pixels, float freq, float startfreq,
+		       float signal, int highlight)
 {
 	Uint32 color, opacity;
 	int x, y;
-	float signal;
-
-	/* This is where the "magic" happens: interpret the signal
-	 * to output some kind of data which looks useful.  */
 
 	x = (X_SCALE * (freq - startfreq));
-	if (data == 0)
-		data = 1;
-	signal = (float)noise + rssi + 20 * log10f(data) - log10f(datasquaresum) * 10;
-
-	/* is not visible and might not be representable as integer */
-	if (!(signal > -HEIGHT && signal < HEIGHT))
-		return -1;
-
 	y = 400 - (400.0 + Y_SCALE * signal);
 
 	if (highlight) {
@@ -206,6 +192,28 @@ static int plot_datapoint(Uint32 *pixels, float freq, float startfreq,
 	if (bigpixel(pixels, x, y, color, opacity) < 0)
 		return -1;
 	return 0;
+}
+
+
+static int plot_datapoint(Uint32 *pixels, float freq, float startfreq,
+			  int noise, int rssi, int data, uint64_t datasquaresum,
+			  int highlight)
+{
+	float signal;
+
+	/* This is where the "magic" happens: interpret the signal
+	 * to output some kind of data which looks useful.
+	 */
+
+	if (data == 0)
+		data = 1;
+	signal = noise + rssi + 20 * log10f(data) - log10f(datasquaresum) * 10;
+
+	/* is not visible and might not be representable as integer */
+	if (!(signal > -HEIGHT && signal < HEIGHT))
+		return -1;
+
+	return plot_signal(pixels, freq, startfreq, signal, highlight);
 }
 
 
@@ -469,6 +477,49 @@ static int draw_sample_ath11k(Uint32 *pixels, struct scanresult *result,
 	return 0;
 }
 
+
+static int draw_sample_mt7996(Uint32 *pixels, struct scanresult *result,
+			      float startfreq, int highlight)
+{
+	float maxpower = -INFINITY;
+	float minpower = INFINITY;
+	float totalpower = 0;
+	int i, nfft;
+	uint32_t center_freq, samplerate;
+
+	nfft = result->sample.mt7996.nfft;
+	center_freq = result->sample.mt7996.header.center_freq_mhz;
+	samplerate = result->sample.mt7996.header.samplerate_mhz;
+
+	for (i = 0; i < nfft; i++) {
+		float freq, re, im, gain, signal;
+
+		freq = fft_eval_bin_freq(center_freq, samplerate, nfft, nfft / 2, i);
+		re = result->sample.mt7996.fft[i].r;
+		im = result->sample.mt7996.fft[i].i;
+		gain = result->sample.mt7996.header.gain_mb / 100.;
+		signal = 10 * log10f((re*re + im*im) / (nfft*nfft)) - gain;
+
+		plot_signal(pixels, freq, startfreq, signal, highlight);
+
+		float power = powf(10, signal / 10);
+		totalpower += power;
+		if (power > maxpower) maxpower = power;
+		if (power < minpower) minpower = power;
+	}
+
+	if (highlight) {
+		/* prints some statistical data about the currently selected
+		 * data sample and auxiliary data. */
+
+		printf("result: freq %04d (width %d MHz), %d bins | ",
+		       center_freq, samplerate, nfft);
+		printf("maxpower = %g, minpower = %g, totalpower = %g\n", maxpower, minpower, totalpower);
+	}
+
+	return 0;
+}
+
 /*
  * draw_picture - draws the current screen.
  *
@@ -555,6 +606,12 @@ static int draw_picture(int highlight, int startfreq)
 				highlight_freq = result->sample.ath11k.header.freq1;
 
 			draw_sample_ath11k(pixels, result, startfreq, rnum == highlight);
+			break;
+		case MT7996_SPECTRUM_TYPE:
+			if (rnum == highlight)
+				highlight_freq = result->sample.mt7996.header.center_freq_mhz;
+
+			draw_sample_mt7996(pixels, result, startfreq, rnum == highlight);
 			break;
 		}
 		rnum++;
