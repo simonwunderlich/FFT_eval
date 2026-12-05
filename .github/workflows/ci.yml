@@ -35,7 +35,7 @@ jobs:
       CFLAGS: ${{ matrix.variant.cflags }}
       TESTRUN_WRAPPER: ${{ matrix.variant.testrun_wrapper }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true
       - name: Install dependencies
@@ -53,7 +53,7 @@ jobs:
     env:
       MAKE_FLAGS: CONFIG_fft_eval_sdl=n CONFIG_fft_eval_json=y V=s
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true
       - name: Build and test
@@ -75,7 +75,7 @@ jobs:
     env:
       MAKE_FLAGS: V=s
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true
       - uses: msys2/setup-msys2@v2
@@ -97,7 +97,7 @@ jobs:
     env:
       MAKE_FLAGS: V=s
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true
       - name: Install dependencies
@@ -110,7 +110,7 @@ jobs:
     name: REUSE compliance
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true
       - uses: fsfe/reuse-action@v5
