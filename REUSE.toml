@@ -1,0 +1,13 @@
+version = 1
+SPDX-PackageName = "FFT_eval"
+SPDX-PackageSupplier = "Simon Wunderlich <sw@simonwunderlich.de>"
+SPDX-PackageDownloadLocation = "https://github.com/simonwunderlich/FFT_eval/"
+
+[[annotations]]
+path = "samples/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = [
+    "2012-2014, 2026, Simon Wunderlich <sw@simonwunderlich.de>",
+    "2013-2019, Sven Eckelmann <sven@narfation.org>",
+]
+SPDX-License-Identifier = "CC0-1.0"
