@@ -18,16 +18,25 @@
   #define CONVERT_BE16(val)	val = OSSwapBigToHostInt16(val)
   #define CONVERT_BE32(val)	val = OSSwapBigToHostInt32(val)
   #define CONVERT_BE64(val)	val = OSSwapBigToHostInt64(val)
+  #define CONVERT_LE16(val)	val = OSSwapLittleToHostInt16(val)
+  #define CONVERT_LE32(val)	val = OSSwapLittleToHostInt32(val)
+  #define CONVERT_LE64(val)	val = OSSwapLittleToHostInt64(val)
 #elif defined(_WIN32)
   #define __USE_MINGW_ANSI_STDIO 1
   #if __BYTE_ORDER == __LITTLE_ENDIAN
     #define CONVERT_BE16(val)	val = _byteswap_ushort(val)
     #define CONVERT_BE32(val)	val = _byteswap_ulong(val)
     #define CONVERT_BE64(val)	val = _byteswap_uint64(val)
+    #define CONVERT_LE16(val)
+    #define CONVERT_LE32(val)
+    #define CONVERT_LE64(val)
   #elif __BYTE_ORDER == __BIG_ENDIAN
     #define CONVERT_BE16(val)
     #define CONVERT_BE32(val)
     #define CONVERT_BE64(val)
+    #define CONVERT_LE16(val)	val = _byteswap_ushort(val)
+    #define CONVERT_LE32(val)	val = _byteswap_ulong(val)
+    #define CONVERT_LE64(val)	val = _byteswap_uint64(val)
   #else
     #error Endianess undefined
   #endif
@@ -40,6 +49,9 @@
   #define CONVERT_BE16(val)	val = be16toh(val)
   #define CONVERT_BE32(val)	val = be32toh(val)
   #define CONVERT_BE64(val)	val = be64toh(val)
+  #define CONVERT_LE16(val)	val = le16toh(val)
+  #define CONVERT_LE32(val)	val = le32toh(val)
+  #define CONVERT_LE64(val)	val = le64toh(val)
 #endif
 #include <errno.h>
 #include <stdio.h>
@@ -125,6 +137,23 @@ static char *read_file(char *fname, size_t *size)
 	return buf;
 }
 
+static void reverse_array(kiss_fft_cpx *array, size_t len) {
+	size_t i;
+	kiss_fft_cpx tmp;
+
+	for (i = 0; i < len / 2; i++) {
+		tmp = array[i];
+		array[i] = array[len-i-1];
+		array[len-i-1] = tmp;
+	}
+}
+
+static void fftshift(kiss_fft_cpx *array, size_t len) {
+	reverse_array(array, len);
+	reverse_array(array, len / 2);
+	reverse_array(array + len / 2, len - len / 2);
+}
+
 /*
  * is_zero - checks whether all FFT bins are zero
  *
@@ -194,6 +223,10 @@ int fft_eval_init(char *fname)
 	struct fft_sample_tlv *tlv;
 	struct scanresult *tail = result_list;
 	int handled, bins;
+	kiss_fft_cfg fft_cfg = NULL;
+	kiss_fft_cpx *fft_input = NULL;
+	size_t samples, i;
+	size_t nfft = 0;
 
 	scandata = read_file(fname, &len);
 	if (!scandata)
@@ -387,8 +420,66 @@ int fft_eval_init(char *fname)
 
 			handled = 1;
 			break;
+		case MT7996_SPECTRUM_TYPE:
+			if (sample_len < sizeof(result->sample.mt7996.header)) {
+				fprintf(stderr, "wrong sample length (have %zu, expected at least %zu)\n",
+					sample_len, sizeof(result->sample.mt7996.header));
+				break;
+			}
+
+			samples = mt7996_sample_count((struct mt7996_spectrum_capture *)tlv);
+			if (!samples || samples > MT7996_SPECTRUM_MAX_SAMPLES) {
+				fprintf(stderr, "invalid capture containing %zu samples\n", samples);
+				break;
+			}
+
+			if (!fft_cfg || !fft_input || nfft != samples) {
+				kiss_fft_free(fft_cfg);
+				free(fft_input);
+				nfft = samples;
+				fft_cfg = kiss_fft_alloc(nfft, 0, NULL, NULL);
+				fft_input = malloc(sizeof(kiss_fft_cpx) * nfft);
+				if (!fft_cfg || !fft_input) {
+					fprintf(stderr, "fft not available: out of memory\n");
+					kiss_fft_free(fft_cfg);
+					free(fft_input);
+					break;
+				}
+			}
+
+			result = scanresult_alloc(struct_size(result, sample.mt7996.fft, nfft),
+						  tlv, sizeof(struct mt7996_spectrum_capture));
+			if (!result)
+				break;
+
+			CONVERT_LE32(result->sample.mt7996.header.seq);
+			CONVERT_LE64(result->sample.mt7996.header.timestamp);
+			CONVERT_LE32(result->sample.mt7996.header.capture_node);
+			CONVERT_LE32(result->sample.mt7996.header.center_freq_mhz);
+			CONVERT_LE16(result->sample.mt7996.header.bandwidth_mhz);
+			CONVERT_LE16(result->sample.mt7996.header.samplerate_mhz);
+			CONVERT_LE16(result->sample.mt7996.header.gain_mb);
+
+			for (i = 0; i < nfft; i++) {
+				int32_t raw_i, raw_q;
+
+				raw_i = ((struct mt7996_spectrum_capture *)tlv)->raw[i].i;
+				raw_q = ((struct mt7996_spectrum_capture *)tlv)->raw[i].q;
+				CONVERT_LE32(raw_i);
+				CONVERT_LE32(raw_q);
+				fft_input[i].r = raw_i;
+				fft_input[i].i = raw_q;
+			}
+
+			kiss_fft(fft_cfg, fft_input, result->sample.mt7996.fft);
+			fftshift(result->sample.mt7996.fft, nfft);
+			result->sample.mt7996.nfft = nfft;
+
+			handled = 1;
+			break;
 		default:
-			fprintf(stderr, "unknown sample type (%d)\n", tlv->type);
+			fprintf(stderr, "unknown sample type (%d) at position 0x%zx\n",
+				tlv->type, rel_pos);
 			break;
 		}
 
@@ -408,6 +499,10 @@ int fft_eval_init(char *fname)
 	}
 
 	fprintf(stderr, "read %d scan results\n", scanresults_n);
+	kiss_fft_free(fft_cfg);
+	fft_cfg = NULL;
+	free(fft_input);
+	fft_input = NULL;
 	free(scandata);
 
 	return 0;
